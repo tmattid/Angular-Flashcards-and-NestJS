@@ -1,26 +1,27 @@
-import { Injectable,  inject, signal } from '@angular/core'
-import { Observable, catchError,  of, tap } from 'rxjs'
+import { Injectable, inject, signal } from '@angular/core'
+import { Observable, catchError, of, tap, throwError } from 'rxjs'
 import { environment } from '../../../environments/environment'
-import { HttpClient } from '@angular/common/http'
+import { HttpClient, HttpErrorResponse } from '@angular/common/http'
 import {
   MODEL_DETAILS,
   Model,
   ModelType,
 } from '../../models/ai-http-service/ai-models.model'
 import {
-
   EdgeFunctionResponse,
 } from '../../models/ai-http-service/ai.types'
 import { Flashcard } from '../../api'
+import { CreditsService } from '../credits.service'
 
 export interface ChatMessage {
   role: 'user' | 'assistant' | 'system'
   content: string
 }
 
-
 interface ExtendedEdgeFunctionResponse extends EdgeFunctionResponse {
   cards?: Flashcard[]
+  error?: string
+  creditError?: boolean
 }
 
 @Injectable({
@@ -28,15 +29,18 @@ interface ExtendedEdgeFunctionResponse extends EdgeFunctionResponse {
 })
 export class AiService {
   private readonly http = inject(HttpClient)
+  private readonly creditsService = inject(CreditsService)
   private readonly apiUrl = `${environment.apiUrl}/ai`
 
   private readonly availableModels = signal<Model[]>(MODEL_DETAILS)
   private readonly currentModel = signal<Model>(MODEL_DETAILS[0])
   private readonly chatHistory = signal<ChatMessage[]>([])
+  private readonly _creditError = signal<string | null>(null)
 
   readonly models = this.availableModels.asReadonly()
   readonly selectedModel = this.currentModel.asReadonly()
   readonly messages = this.chatHistory.asReadonly()
+  readonly creditError = this._creditError.asReadonly()
 
   setModel(modelId: ModelType): void {
     const model = this.availableModels().find((m) => m.id === modelId)
@@ -87,13 +91,34 @@ export class AiService {
             console.log('Generated cards:', response.cards)
           }
         }),
-        catchError((error) => {
+        catchError((error: HttpErrorResponse) => {
           console.error('AI Service error:', error)
+
+          // Handle credit exhaustion (402)
+          if (error.status === 402) {
+            this.creditsService.handleCreditError(error)
+            const errorMessage = error.error?.message || 'Credits exhausted. Please purchase more credits.'
+            this._creditError.set(errorMessage)
+            return of({
+              message: errorMessage,
+              creditError: true,
+              error: 'CREDITS_EXHAUSTED',
+            } as ExtendedEdgeFunctionResponse)
+          }
+
+          // Handle other errors
+          this._creditError.set(null)
           return of({
             message: 'Failed to generate response. Please try again later.',
+            error: error.message,
           } as ExtendedEdgeFunctionResponse)
         }),
       )
+  }
+
+  clearCreditError(): void {
+    this._creditError.set(null)
+    this.creditsService.clearCreditExhausted()
   }
 
   clearChat(): void {
