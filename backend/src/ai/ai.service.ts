@@ -3,19 +3,19 @@ import { ConfigService } from '@nestjs/config';
 import { UsersService } from '../users/users.service';
 import { UserTier } from '../users/entities/user.entity';
 
-interface GenerateFlashcardsRequest {
+export interface GenerateFlashcardsRequest {
   prompt: string;
   model_id?: string;
   system_prompt?: string;
   chat_history?: Array<{ role: string; content: string }>;
 }
 
-interface FlashcardResponse {
+export interface FlashcardResponse {
   front: string;
   back: string;
 }
 
-interface GenerateFlashcardsResponse {
+export interface GenerateFlashcardsResponse {
   message: string;
   cards?: FlashcardResponse[];
   error?: string;
